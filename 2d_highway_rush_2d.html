@@ -1,0 +1,1611 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>สปีดไฮเวย์ 2D - เกมขับรถซิ่ง & ร้านค้าซื้อรถ</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;600;800;900&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            font-family: 'Kanit', sans-serif;
+        }
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #090d16;
+            color: #f8fafc;
+            overflow: hidden;
+            touch-action: none;
+        }
+        #game-wrapper {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: radial-gradient(circle at center, #1e293b 0%, #05080f 100%);
+        }
+        canvas {
+            display: block;
+            box-shadow: 0 25px 60px rgba(0, 0, 0, 0.85);
+            background: #1e293b;
+        }
+        /* ปุ่มสไตล์เกม */
+        .btn-primary {
+            background: linear-gradient(135deg, #f59e0b 0%, #ea580c 100%);
+            border: 2px solid #fcd34d;
+            box-shadow: 0 4px 20px rgba(245, 158, 11, 0.45), inset 0 2px 2px rgba(255,255,255,0.4);
+            transition: all 0.15s ease;
+        }
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 25px rgba(245, 158, 11, 0.65), inset 0 2px 2px rgba(255,255,255,0.5);
+        }
+        .btn-primary:active {
+            transform: translateY(1px);
+        }
+        .btn-shop {
+            background: linear-gradient(135deg, #0ea5e9 0%, #2563eb 100%);
+            border: 2px solid #7dd3fc;
+            box-shadow: 0 4px 20px rgba(14, 165, 233, 0.4), inset 0 2px 2px rgba(255,255,255,0.3);
+            transition: all 0.15s ease;
+        }
+        .btn-shop:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 25px rgba(14, 165, 233, 0.6);
+        }
+        /* การ์ดรถในร้านค้า */
+        .car-card {
+            background: rgba(30, 41, 59, 0.85);
+            border: 2px solid #334155;
+            transition: all 0.2s ease;
+        }
+        .car-card:hover {
+            border-color: #64748b;
+            transform: translateY(-3px);
+        }
+        .car-card.equipped {
+            border-color: #10b981;
+            background: linear-gradient(180deg, rgba(16, 185, 129, 0.15) 0%, rgba(30, 41, 59, 0.95) 100%);
+            box-shadow: 0 0 20px rgba(16, 185, 129, 0.25);
+        }
+        /* ข้อความแจ้งเตือนโบนัสลอยขึ้น */
+        @keyframes floatUp {
+            0% { transform: translate(-50%, 0) scale(0.8); opacity: 1; }
+            100% { transform: translate(-50%, -45px) scale(1.1); opacity: 0; }
+        }
+        .floating-toast {
+            animation: floatUp 0.9s ease-out forwards;
+        }
+        /* สกอร์บาร์ที่สวยงาม */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0f172a;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #475569;
+            border-radius: 99px;
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-wrapper">
+    <!-- แคนวาสหลักสำหรับเกม -->
+    <canvas id="roadCanvas"></canvas>
+
+    <!-- แถบข้อมูลขณะขับรถ (HUD) -->
+    <div id="hud-overlay" class="hidden absolute inset-0 pointer-events-none z-20 flex flex-col justify-between p-3 sm:p-5">
+        <!-- แถบบน: เหรียญ, ระยะทาง, ความเร็ว, ปุ่มเสียง -->
+        <div class="flex items-start justify-between w-full max-w-3xl mx-auto">
+            <div class="flex flex-col gap-2">
+                <!-- เหรียญที่เก็บได้ในรอบนี้ -->
+                <div class="flex items-center gap-2 bg-slate-900/85 backdrop-blur-md px-4 py-1.5 rounded-full border border-amber-500/40 shadow-lg">
+                    <span class="text-xl">🪙</span>
+                    <span id="hud-coins" class="text-lg sm:text-xl font-black text-amber-400">0</span>
+                </div>
+                <!-- ระยะทาง -->
+                <div class="flex items-center gap-2 bg-slate-900/80 backdrop-blur-md px-3.5 py-1 rounded-full border border-slate-700 text-xs sm:text-sm">
+                    <span class="text-slate-400">ระยะทาง:</span>
+                    <span id="hud-distance" class="font-bold text-white">0 ม.</span>
+                </div>
+            </div>
+
+            <!-- มาตรวัดความเร็วและหลอดไนโตรตรงกลาง -->
+            <div class="flex flex-col items-center bg-slate-900/85 backdrop-blur-md px-5 py-2 rounded-2xl border border-slate-700/80 shadow-xl">
+                <div class="flex items-baseline gap-1">
+                    <span id="hud-speed" class="text-2xl sm:text-4xl font-black text-white tracking-tight">0</span>
+                    <span class="text-xs font-bold text-slate-400">กม./ชม.</span>
+                </div>
+                <!-- หลอดไนโตร -->
+                <div class="w-28 sm:w-36 h-2.5 bg-slate-800 rounded-full overflow-hidden border border-slate-600 mt-1.5 p-0.5">
+                    <div id="hud-nitro-bar" class="h-full rounded-full bg-gradient-to-r from-sky-400 via-cyan-300 to-amber-400 transition-all duration-75" style="width: 100%;"></div>
+                </div>
+                <span class="text-[10px] text-sky-300 font-semibold mt-0.5">⚡ ไนโตร (SPACE)</span>
+            </div>
+
+            <!-- ปุ่มควบคุมเสียงและหยุดชั่วคราว -->
+            <div class="flex gap-2 pointer-events-auto">
+                <button id="btn-mute" class="w-10 h-10 rounded-full bg-slate-900/85 border border-slate-700 flex items-center justify-center text-lg hover:bg-slate-800">🔊</button>
+                <button id="btn-pause" class="w-10 h-10 rounded-full bg-slate-900/85 border border-slate-700 flex items-center justify-center text-lg hover:bg-slate-800">⏸️</button>
+            </div>
+        </div>
+
+        <!-- พื้นที่แสดงข้อความโบนัสเฉียด (Near Miss) -->
+        <div id="toast-container" class="relative w-full h-20 flex items-center justify-center"></div>
+
+        <!-- ปุ่มควบคุมแบบสัมผัสขนาดใหญ่สำหรับมือถือ/แท็บเล็ต -->
+        <div id="touch-controls" class="flex items-end justify-between w-full max-w-3xl mx-auto pb-2 pointer-events-auto">
+            <div class="flex gap-3 sm:gap-4">
+                <button id="touch-left" class="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-slate-900/75 active:bg-amber-500/80 border-2 border-white/30 flex items-center justify-center text-3xl text-white shadow-xl backdrop-blur-sm">◀</button>
+                <button id="touch-right" class="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-slate-900/75 active:bg-amber-500/80 border-2 border-white/30 flex items-center justify-center text-3xl text-white shadow-xl backdrop-blur-sm">▶</button>
+            </div>
+            <button id="touch-nitro" class="h-16 sm:h-20 px-6 sm:px-8 rounded-2xl bg-gradient-to-r from-sky-500/85 to-blue-600/85 active:from-amber-500 active:to-orange-600 border-2 border-sky-300 flex flex-col items-center justify-center text-white shadow-xl backdrop-blur-sm">
+                <span class="text-xl sm:text-2xl">🔥</span>
+                <span class="text-xs sm:text-sm font-black tracking-wide">ไนโตร</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- หน้าเมนูหลัก (MAIN MENU) -->
+    <!-- ===================================================================== -->
+    <div id="main-menu" class="absolute inset-0 z-30 flex items-center justify-center bg-slate-950/85 backdrop-blur-md p-4">
+        <div class="w-full max-w-lg bg-slate-900/95 border border-slate-700/80 rounded-3xl p-6 sm:p-8 shadow-2xl text-center relative overflow-hidden">
+            <!-- แถบเหรียญสะสมมุมขวาบน -->
+            <div class="flex justify-between items-center mb-6">
+                <span class="px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-400 text-xs font-bold">🏎️ ARCADE HIGHWAY</span>
+                <div class="flex items-center gap-2 bg-slate-800 px-4 py-1.5 rounded-full border border-amber-500/40">
+                    <span>🪙</span>
+                    <span id="menu-total-coins" class="font-black text-amber-400 text-base sm:text-lg">0</span>
+                </div>
+            </div>
+
+            <!-- ชื่อเกม -->
+            <h1 class="text-4xl sm:text-5xl font-black text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-orange-400 to-rose-500 tracking-tight mb-2">
+                สปีดไฮเวย์ 2D
+            </h1>
+            <p class="text-slate-400 text-sm mb-6">ซิ่งทะลุเลน หลบรถจราจร เก็บเหรียญปลดล็อกซูเปอร์คาร์!</p>
+
+            <!-- แสดงตัวอย่างรถที่เลือกใช้งานอยู่ในปัจจุบัน -->
+            <div class="bg-slate-800/70 border border-slate-700 rounded-2xl p-4 mb-6 flex items-center justify-between">
+                <div class="flex items-center gap-4">
+                    <canvas id="menuCarPreview" width="70" height="100" class="rounded-xl bg-slate-900/90 border border-slate-700 shadow-inner"></canvas>
+                    <div class="text-left">
+                        <div class="text-xs text-emerald-400 font-bold">รถที่พร้อมลงสนาม</div>
+                        <div id="menu-equipped-name" class="text-xl font-black text-white">ซิตี้คาร์ เทอร์โบ</div>
+                        <div id="menu-equipped-stats" class="text-xs text-slate-300 mt-1">ความเร็วสูงสุด: 240 กม./ชม.</div>
+                    </div>
+                </div>
+                <button id="btn-open-shop-mini" class="px-3 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-300 text-xs font-bold">
+                    เปลี่ยนรถ ➔
+                </button>
+            </div>
+
+            <!-- ปุ่มหลัก -->
+            <div class="space-y-3">
+                <button id="btn-start-race" class="btn-primary w-full py-4 rounded-2xl text-white font-black text-xl sm:text-2xl tracking-wide cursor-pointer flex items-center justify-center gap-2">
+                    <span>🏁</span> เริ่มซิ่งเลย!
+                </button>
+                <button id="btn-open-shop" class="btn-shop w-full py-3.5 rounded-2xl text-white font-extrabold text-lg cursor-pointer flex items-center justify-center gap-2">
+                    <span>🛒</span> ร้านค้า & โชว์รูมรถ (6 คัน)
+                </button>
+            </div>
+
+            <!-- คำแนะนำการบังคับ -->
+            <div class="mt-6 pt-4 border-t border-slate-800 text-xs text-slate-400 flex flex-wrap justify-center gap-x-4 gap-y-1">
+                <span>เลี้ยวซ้าย/ขวา: <kbd class="bg-slate-800 text-slate-200 px-1.5 py-0.5 rounded">◀ ▶</kbd> หรือ <kbd class="bg-slate-800 text-slate-200 px-1.5 py-0.5 rounded">A D</kbd></span>
+                <span>เร่งเพิ่ม: <kbd class="bg-slate-800 text-slate-200 px-1.5 py-0.5 rounded">▲ / W</kbd></span>
+                <span>ไนโตร: <kbd class="bg-slate-800 text-slate-200 px-1.5 py-0.5 rounded">SPACE</kbd></span>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- หน้าต่างร้านค้า / โชว์รูมรถ (GARAGE & CAR SHOP) -->
+    <!-- ===================================================================== -->
+    <div id="shop-menu" class="hidden absolute inset-0 z-40 flex items-center justify-center bg-slate-950/90 backdrop-blur-md p-3 sm:p-6">
+        <div class="w-full max-w-5xl h-[92vh] bg-slate-900 border border-slate-700 rounded-3xl flex flex-col shadow-2xl overflow-hidden">
+            <!-- ส่วนหัวร้านค้า -->
+            <div class="p-4 sm:p-6 bg-slate-800/80 border-b border-slate-700 flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-3">
+                    <button id="btn-close-shop" class="px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-white font-bold text-sm flex items-center gap-1">
+                        ◀ กลับเมนูหลัก
+                    </button>
+                    <div>
+                        <h2 class="text-xl sm:text-2xl font-black text-white">🛒 โชว์รูม & ร้านซื้อรถ</h2>
+                        <p class="text-xs text-slate-400 hidden sm:block">รถระดับสูงจะเลี้ยวง่ายขึ้น หนึบถนน และทำความเร็วได้มหาศาล!</p>
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-2 sm:gap-3">
+                    <!-- ปุ่มเสกเหรียญทดสอบ -->
+                    <button id="btn-cheat-coins" class="px-3 py-1.5 rounded-xl bg-purple-600/30 hover:bg-purple-600/50 border border-purple-400/50 text-purple-200 text-xs font-bold transition active:scale-95" title="เพิ่มเหรียญสำหรับทดสอบซื้อรถ">
+                        ✨ เสกเหรียญทดสอบ (+5,000)
+                    </button>
+                    <!-- ยอดเงินคงเหลือ -->
+                    <div class="flex items-center gap-2 bg-slate-950 px-4 py-2 rounded-xl border border-amber-500/50">
+                        <span class="text-lg">🪙</span>
+                        <span id="shop-total-coins" class="font-black text-amber-400 text-lg sm:text-xl">0</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- รายการรถ 6 คัน (Grid เลื่อนได้) -->
+            <div id="shop-cars-grid" class="flex-1 overflow-y-auto p-4 sm:p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
+                <!-- การ์ดรถจะถูกสร้างด้วย JavaScript -->
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- หน้าต่างหยุดเกมชั่วคราว (PAUSE MENU) -->
+    <!-- ===================================================================== -->
+    <div id="pause-menu" class="hidden absolute inset-0 z-40 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
+        <div class="w-full max-w-sm bg-slate-900 border border-slate-700 rounded-3xl p-6 text-center shadow-2xl">
+            <h2 class="text-2xl font-black text-white mb-2">หยุดพักชั่วคราว</h2>
+            <p class="text-slate-400 text-sm mb-6">พร้อมเหยียบคันเร่งต่อเมื่อไหร่ กดลุยได้เลย!</p>
+            <div class="space-y-3">
+                <button id="btn-resume" class="btn-primary w-full py-3 rounded-xl font-extrabold text-white text-lg">▶️ ขับต่อ</button>
+                <button id="btn-pause-shop" class="btn-shop w-full py-3 rounded-xl font-bold text-white">🛒 ไปที่ร้านค้า</button>
+                <button id="btn-pause-home" class="w-full py-3 rounded-xl font-bold bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-600">🏠 กลับหน้าเมนูหลัก</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- หน้าจอสรุปผลเมื่อชน (GAME OVER) -->
+    <!-- ===================================================================== -->
+    <div id="gameover-menu" class="hidden absolute inset-0 z-40 flex items-center justify-center bg-slate-950/85 backdrop-blur-md p-4">
+        <div class="w-full max-w-md bg-slate-900 border border-slate-700 rounded-3xl p-6 sm:p-8 text-center shadow-2xl">
+            <div class="inline-block px-3 py-1 rounded-full bg-rose-500/20 border border-rose-500/40 text-rose-400 text-xs font-bold mb-2">💥 เกิดอุบัติเหตุ!</div>
+            <h2 class="text-3xl sm:text-4xl font-black text-white mb-5">จบการแข่งขัน</h2>
+
+            <!-- สรุปสถิติ -->
+            <div class="bg-slate-800/80 rounded-2xl p-4 border border-slate-700 space-y-3 mb-6 text-sm">
+                <div class="flex justify-between items-center">
+                    <span class="text-slate-400">ระยะทางที่ทำได้</span>
+                    <span id="end-distance" class="text-lg font-black text-white">0 ม.</span>
+                </div>
+                <div class="flex justify-between items-center">
+                    <span class="text-slate-400">คะแนนรวม</span>
+                    <span id="end-score" class="text-lg font-black text-sky-400">0</span>
+                </div>
+                <div class="flex justify-between items-center">
+                    <span class="text-slate-400">โบนัสเฉียดรถ (Near Miss)</span>
+                    <span id="end-nearmiss" class="font-bold text-emerald-400">0 ครั้ง</span>
+                </div>
+                <div class="border-t border-slate-700 pt-3 flex justify-between items-center">
+                    <span class="text-amber-300 font-bold">เหรียญที่ได้รับรอบนี้</span>
+                    <span id="end-coins-earned" class="text-2xl font-black text-amber-400">+0 🪙</span>
+                </div>
+            </div>
+
+            <div class="space-y-3">
+                <button id="btn-retry" class="btn-primary w-full py-3.5 rounded-2xl font-black text-white text-xl">🔄 เล่นอีกครั้ง</button>
+                <button id="btn-gameover-shop" class="btn-shop w-full py-3.5 rounded-2xl font-extrabold text-white text-lg">🛒 ไปที่ร้านค้า (Shop)</button>
+                <button id="btn-gameover-home" class="w-full py-2.5 rounded-xl font-semibold text-slate-400 hover:text-white text-sm">กลับหน้าเมนูหลัก</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+/**
+ * ============================================================================
+ * 1. ระบบข้อมูลรถทั้งหมด 6 คัน (Car Catalog & Stats)
+ * ============================================================================
+ */
+const CARS_CATALOG = [
+    {
+        id: 'city_car',
+        name: 'ซิตี้คาร์ เทอร์โบ',
+        tag: 'รถเริ่มต้น',
+        price: 0,
+        bodyType: 'compact',
+        primaryColor: '#38bdf8',
+        secondaryColor: '#0284c7',
+        stripeColor: '#ffffff',
+        // ค่าสถานะแสดงผล (เต็ม 100)
+        statSpeed: 48,
+        statHandling: 62,
+        statNitro: 45,
+        // ค่าพารามิเตอร์ฟิสิกส์จริง (ความเร็วสูงและเลี้ยวง่ายตั้งแต่คันแรก)
+        baseSpeed: 540,
+        maxSpeed: 760,
+        nitroMaxSpeed: 1020,
+        steerSpeed: 520,
+        nitroPower: 1.0,
+        displayTopKmh: 240
+    },
+    {
+        id: 'sport_coupe',
+        name: 'สปอร์ตคูเป้ GT-R',
+        tag: 'ยอดนิยม',
+        price: 600,
+        bodyType: 'coupe',
+        primaryColor: '#10b981',
+        secondaryColor: '#047857',
+        stripeColor: '#fef08a',
+        statSpeed: 62,
+        statHandling: 74,
+        statNitro: 60,
+        baseSpeed: 620,
+        maxSpeed: 880,
+        nitroMaxSpeed: 1180,
+        steerSpeed: 600,
+        nitroPower: 1.2,
+        displayTopKmh: 295
+    },
+    {
+        id: 'muscle_v8',
+        name: 'มัสเซิลคาร์ V8',
+        tag: 'พลังดิบ',
+        price: 1400,
+        bodyType: 'muscle',
+        primaryColor: '#f59e0b',
+        secondaryColor: '#b45309',
+        stripeColor: '#0f172a',
+        statSpeed: 75,
+        statHandling: 78,
+        statNitro: 76,
+        baseSpeed: 700,
+        maxSpeed: 980,
+        nitroMaxSpeed: 1320,
+        steerSpeed: 650,
+        nitroPower: 1.4,
+        displayTopKmh: 335
+    },
+    {
+        id: 'supercar_v10',
+        name: 'ซูเปอร์คาร์ กระทิงดุ',
+        tag: 'ความเร็วสูง',
+        price: 2800,
+        bodyType: 'supercar',
+        primaryColor: '#ef4444',
+        secondaryColor: '#991b1b',
+        stripeColor: '#facc15',
+        statSpeed: 86,
+        statHandling: 88,
+        statNitro: 85,
+        baseSpeed: 780,
+        maxSpeed: 1100,
+        nitroMaxSpeed: 1480,
+        steerSpeed: 730,
+        nitroPower: 1.65,
+        displayTopKmh: 375
+    },
+    {
+        id: 'hypercar_x',
+        name: 'ไฮเปอร์คาร์ แฟนทอม',
+        tag: 'ระดับตำนาน',
+        price: 5000,
+        bodyType: 'hypercar',
+        primaryColor: '#a855f7',
+        secondaryColor: '#581c87',
+        stripeColor: '#38bdf8',
+        statSpeed: 94,
+        statHandling: 94,
+        statNitro: 92,
+        baseSpeed: 860,
+        maxSpeed: 1220,
+        nitroMaxSpeed: 1650,
+        steerSpeed: 810,
+        nitroPower: 1.9,
+        displayTopKmh: 420
+    },
+    {
+        id: 'formula_one',
+        name: 'รถสูตรหนึ่ง F1 ไร้เทียมทาน',
+        tag: 'ที่สุดแห่งความเร็ว',
+        price: 8500,
+        bodyType: 'f1',
+        primaryColor: '#f8fafc',
+        secondaryColor: '#ef4444',
+        stripeColor: '#0ea5e9',
+        statSpeed: 100,
+        statHandling: 100,
+        statNitro: 100,
+        baseSpeed: 950,
+        maxSpeed: 1360,
+        nitroMaxSpeed: 1850,
+        steerSpeed: 920,
+        nitroPower: 2.2,
+        displayTopKmh: 480
+    }
+];
+
+/**
+ * ============================================================================
+ * 2. ระบบบันทึกข้อมูลผู้เล่น (LocalStorage Persistence)
+ * ============================================================================
+ */
+const STORAGE_KEY = 'highway_rush_2d_save_v1';
+
+let playerData = {
+    coins: 250, // แจกเงินเริ่มต้นเล็กน้อย
+    unlockedCars: ['city_car'],
+    equippedCarId: 'city_car'
+};
+
+function loadPlayerData() {
+    try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved) {
+            const parsed = JSON.parse(saved);
+            if (typeof parsed.coins === 'number') playerData.coins = parsed.coins;
+            if (Array.isArray(parsed.unlockedCars) && parsed.unlockedCars.length > 0) {
+                playerData.unlockedCars = parsed.unlockedCars;
+            }
+            if (parsed.equippedCarId && CARS_CATALOG.some(c => c.id === parsed.equippedCarId)) {
+                playerData.equippedCarId = parsed.equippedCarId;
+            }
+        }
+    } catch (e) {
+        console.warn('ไม่สามารถโหลดข้อมูลบันทึกได้:', e);
+    }
+}
+
+function savePlayerData() {
+    try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(playerData));
+    } catch (e) {
+        console.warn('ไม่สามารถบันทึกข้อมูลได้:', e);
+    }
+}
+
+function getEquippedCar() {
+    return CARS_CATALOG.find(c => c.id === playerData.equippedCarId) || CARS_CATALOG[0];
+}
+
+/**
+ * ============================================================================
+ * 3. ระบบเสียงสังเคราะห์ผ่าน Web Audio API (Sound Effects)
+ * ============================================================================
+ */
+class SoundFX {
+    constructor() {
+        this.ctx = null;
+        this.muted = false;
+    }
+
+    init() {
+        if (!this.ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            this.ctx = new AudioCtx();
+        }
+        if (this.ctx.state === 'suspended') {
+            this.ctx.resume();
+        }
+    }
+
+    toggleMute() {
+        this.muted = !this.muted;
+        return this.muted;
+    }
+
+    // เสียงเก็บเหรียญทอง (ปิ๊ง!)
+    playCoin() {
+        if (this.muted) return;
+        this.init();
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(987.77, now); // B5
+        osc.frequency.setValueAtTime(1318.51, now + 0.06); // E6
+
+        gain.gain.setValueAtTime(0.18, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.25);
+    }
+
+    // เสียงเก็บถังไนโตร
+    playNitroPickup() {
+        if (this.muted) return;
+        this.init();
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(440, now);
+        osc.frequency.exponentialRampToValueAtTime(880, now + 0.2);
+
+        gain.gain.setValueAtTime(0.22, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.22);
+    }
+
+    // เสียงเฉียดรถคันอื่น (Near Miss ฟิ้ว!)
+    playNearMiss() {
+        if (this.muted) return;
+        this.init();
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(600, now);
+        osc.frequency.exponentialRampToValueAtTime(220, now + 0.18);
+
+        gain.gain.setValueAtTime(0.15, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.18);
+    }
+
+    // เสียงเปิดไนโตรพุ่งทะยาน
+    playNitroBoost() {
+        if (this.muted) return;
+        this.init();
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(110, now);
+        osc.frequency.exponentialRampToValueAtTime(320, now + 0.25);
+
+        gain.gain.setValueAtTime(0.12, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.26);
+    }
+
+    // เสียงซื้อรถสำเร็จ
+    playPurchase() {
+        if (this.muted) return;
+        this.init();
+        const now = this.ctx.currentTime;
+        [523.25, 659.25, 783.99, 1046.50].forEach((freq, i) => {
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(freq, now + i * 0.06);
+            gain.gain.setValueAtTime(0.18, now + i * 0.06);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.06 + 0.25);
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(now + i * 0.06);
+            osc.stop(now + i * 0.06 + 0.25);
+        });
+    }
+
+    // เสียงรถชน (ระเบิด/กระแทก)
+    playCrash() {
+        if (this.muted) return;
+        this.init();
+        const now = this.ctx.currentTime;
+        const duration = 0.55;
+        const bufferSize = this.ctx.sampleRate * duration;
+        const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) {
+            data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (this.ctx.sampleRate * 0.15));
+        }
+
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = buffer;
+
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(450, now);
+        filter.frequency.exponentialRampToValueAtTime(60, now + duration);
+
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(0.5, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+        noise.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.ctx.destination);
+        noise.start(now);
+        noise.stop(now + duration);
+    }
+}
+
+const sound = new SoundFX();
+
+/**
+ * ============================================================================
+ * 4. ฟังก์ชันวาดกราฟิกรถยนต์ 2D รายละเอียดสูง (ใช้ร่วมกันทั้งในสนามและร้านค้า)
+ * ============================================================================
+ */
+function drawDetailedCar(ctx, x, y, width, height, angle, carSpec, isPlayer = false, isNitroActive = false) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+
+    const hw = width / 2;
+    const hh = height / 2;
+
+    // 1. เงารถบนพื้นถนน
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+    ctx.beginPath();
+    ctx.roundRect(-hw + 4, -hh + 6, width, height, 10);
+    ctx.fill();
+
+    // 2. เปลวไฟไนโตรออกท่อไอเสีย (เมื่อกดไนโตร)
+    if (isPlayer && isNitroActive) {
+        const flameLen = 28 + Math.random() * 22;
+        const grad = ctx.createLinearGradient(0, hh, 0, hh + flameLen);
+        grad.addColorStop(0, '#ffffff');
+        grad.addColorStop(0.3, '#38bdf8');
+        grad.addColorStop(0.7, '#f59e0b');
+        grad.addColorStop(1, 'rgba(239, 68, 68, 0)');
+
+        ctx.fillStyle = grad;
+        // ท่อคู่
+        [-hw * 0.45, hw * 0.45].forEach(pipeX => {
+            ctx.beginPath();
+            ctx.moveTo(pipeX - 5, hh - 2);
+            ctx.lineTo(pipeX, hh + flameLen);
+            ctx.lineTo(pipeX + 5, hh - 2);
+            ctx.closePath();
+            ctx.fill();
+        });
+    }
+
+    // 3. ล้อรถยนต์ 4 ล้อ (เฉพาะรถ F1 หรือรถสปอร์ตเห็นล้อยื่นเล็กน้อย)
+    ctx.fillStyle = '#0f172a';
+    const wheelW = carSpec.bodyType === 'f1' ? 8 : 5;
+    const wheelH = 16;
+    // ล้อหน้า
+    ctx.fillRect(-hw - wheelW + 2, -hh + 10, wheelW, wheelH);
+    ctx.fillRect(hw - 2, -hh + 10, wheelW, wheelH);
+    // ล้อหลัง
+    ctx.fillRect(-hw - wheelW + 2, hh - 26, wheelW, wheelH);
+    ctx.fillRect(hw - 2, hh - 26, wheelW, wheelH);
+
+    // 4. ตัวถังรถตามประเภท (Body Style)
+    ctx.fillStyle = carSpec.primaryColor;
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 2;
+
+    if (carSpec.bodyType === 'f1') {
+        // ทรงรถสูตรหนึ่ง F1 (จมูกแหลม ปีกหน้า-หลังใหญ่)
+        ctx.beginPath();
+        ctx.moveTo(-hw * 0.35, -hh);
+        ctx.lineTo(hw * 0.35, -hh);
+        ctx.lineTo(hw * 0.85, -hh * 0.1);
+        ctx.lineTo(hw * 0.85, hh * 0.75);
+        ctx.lineTo(-hw * 0.85, hh * 0.75);
+        ctx.lineTo(-hw * 0.85, -hh * 0.1);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // ปีกหน้า (Front Wing)
+        ctx.fillStyle = carSpec.secondaryColor;
+        ctx.fillRect(-hw, -hh + 2, width, 8);
+        // ปีกหลัง (Rear Wing)
+        ctx.fillRect(-hw * 0.95, hh - 10, width * 0.95, 9);
+    } else {
+        // รถยนต์ทั่วไป / สปอร์ต / ซูเปอร์คาร์ / รถจราจร
+        ctx.beginPath();
+        ctx.roundRect(-hw, -hh, width, height, carSpec.bodyType === 'supercar' || carSpec.bodyType === 'hypercar' ? 12 : 8);
+        ctx.fill();
+        ctx.stroke();
+
+        // ลายคาดกลางตัวรถ (Racing Stripes)
+        if (carSpec.stripeColor) {
+            ctx.fillStyle = carSpec.stripeColor;
+            ctx.fillRect(-4, -hh + 2, 3, height - 4);
+            ctx.fillRect(1, -hh + 2, 3, height - 4);
+        }
+    }
+
+    // 5. กระจกหน้าและห้องโดยสาร
+    ctx.fillStyle = '#0f172a';
+    if (carSpec.bodyType === 'f1') {
+        // หมวกกันน็อคนักขับ F1
+        ctx.beginPath();
+        ctx.arc(0, 2, 6.5, 0, Math.PI * 2);
+        ctx.fillStyle = '#facc15';
+        ctx.fill();
+        ctx.strokeStyle = '#0f172a';
+        ctx.stroke();
+    } else {
+        // กระจกบังลมหน้า
+        ctx.beginPath();
+        ctx.roundRect(-hw + 5, -hh + 15, width - 10, height * 0.24, 4);
+        ctx.fill();
+
+        // หลังคารถ
+        ctx.fillStyle = carSpec.secondaryColor || carSpec.primaryColor;
+        ctx.beginPath();
+        ctx.roundRect(-hw + 6, -hh + 15 + height * 0.22, width - 12, height * 0.32, 3);
+        ctx.fill();
+
+        // กระจกหลัง
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.roundRect(-hw + 6, hh - 16, width - 12, 9, 3);
+        ctx.fill();
+    }
+
+    // 6. สปอยเลอร์หลังสำหรับรถแต่ง
+    if (['coupe', 'supercar', 'hypercar'].includes(carSpec.bodyType)) {
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(-hw + 2, hh - 7, width - 4, 5);
+    }
+
+    // 7. ไฟหน้า (ส่องแสงไปด้านหน้า) และไฟท้ายสีแดง
+    // ไฟหน้า
+    ctx.fillStyle = '#fef08a';
+    ctx.fillRect(-hw + 4, -hh + 1, 7, 3);
+    ctx.fillRect(hw - 11, -hh + 1, 7, 3);
+
+    // ลำแสงไฟหน้ารถผู้เล่น
+    if (isPlayer) {
+        const beamGrad = ctx.createLinearGradient(0, -hh, 0, -hh - 75);
+        beamGrad.addColorStop(0, 'rgba(254, 240, 138, 0.28)');
+        beamGrad.addColorStop(1, 'rgba(254, 240, 138, 0)');
+        ctx.fillStyle = beamGrad;
+        ctx.beginPath();
+        ctx.moveTo(-hw + 4, -hh);
+        ctx.lineTo(-hw - 14, -hh - 75);
+        ctx.lineTo(hw + 14, -hh - 75);
+        ctx.lineTo(hw - 4, -hh);
+        ctx.closePath();
+        ctx.fill();
+    }
+
+    // ไฟท้ายสีแดงสว่าง
+    ctx.fillStyle = '#ef4444';
+    ctx.fillRect(-hw + 4, hh - 3, 8, 3);
+    ctx.fillRect(hw - 12, hh - 3, 8, 3);
+
+    ctx.restore();
+}
+
+/**
+ * ============================================================================
+ * 5. ระบบสนามแข่ง ฟิสิกส์การขับขี่ที่ง่ายและลื่นไหล (Game Engine)
+ * ============================================================================
+ */
+const canvas = document.getElementById('roadCanvas');
+const ctx = canvas.getContext('2d');
+
+// ขนาดตรรกะของถนน (5 เลนกว้างขวาง ขับง่ายหลบคล่อง)
+const ROAD = {
+    width: 600,
+    height: 900,
+    shoulder: 48,
+    lanes: 5
+};
+
+let gameState = 'MENU'; // 'MENU', 'PLAYING', 'PAUSED', 'GAMEOVER'
+let lastTime = 0;
+
+// สถานะรถของผู้เล่น
+const player = {
+    x: ROAD.width / 2,
+    y: ROAD.height - 150,
+    vx: 0,
+    width: 40,
+    height: 76,
+    angle: 0,
+    speed: 550,
+    nitro: 100,
+    isNitro: false
+};
+
+// สถิติรอบการเล่นปัจจุบัน
+let runStats = {
+    distance: 0,
+    coins: 0,
+    score: 0,
+    nearMisses: 0
+};
+
+// สิ่งของและรถในสนาม
+let roadOffset = 0;
+let trafficCars = [];
+let pickups = []; // เหรียญทอง และ ถังไนโตร
+let particles = [];
+let speedLines = [];
+let screenShake = 0;
+let spawnTrafficTimer = 0;
+let spawnPickupTimer = 0;
+let nitroSoundCooldown = 0;
+
+// การควบคุม (คีย์บอร์ด & สัมผัส)
+const input = {
+    left: false,
+    right: false,
+    up: false,
+    nitro: false
+};
+
+const TRAFFIC_STYLES = [
+    { bodyType: 'sedan', primaryColor: '#94a3b8', secondaryColor: '#64748b', width: 40, height: 74, speedFactor: 0.42 },
+    { bodyType: 'sedan', primaryColor: '#f8fafc', secondaryColor: '#cbd5e1', width: 40, height: 74, speedFactor: 0.48 },
+    { bodyType: 'coupe', primaryColor: '#fb7185', secondaryColor: '#e11d48', width: 39, height: 72, speedFactor: 0.56 },
+    { bodyType: 'sedan', primaryColor: '#facc15', secondaryColor: '#ca8a04', width: 41, height: 76, speedFactor: 0.45 }, // แท็กซี่
+    { bodyType: 'truck', primaryColor: '#475569', secondaryColor: '#334155', width: 46, height: 105, speedFactor: 0.34 } // รถตู้/รถบรรทุกเล็ก
+];
+
+function getLaneCenterX(laneIndex) {
+    const playableWidth = ROAD.width - ROAD.shoulder * 2;
+    const laneWidth = playableWidth / ROAD.lanes;
+    return ROAD.shoulder + laneWidth * (laneIndex + 0.5);
+}
+
+function resetRace() {
+    const car = getEquippedCar();
+    player.x = ROAD.width / 2;
+    player.y = ROAD.height - 155;
+    player.vx = 0;
+    player.angle = 0;
+    player.speed = car.baseSpeed;
+    player.nitro = 100;
+    player.isNitro = false;
+
+    runStats = {
+        distance: 0,
+        coins: 0,
+        score: 0,
+        nearMisses: 0
+    };
+
+    trafficCars = [];
+    pickups = [];
+    particles = [];
+    speedLines = [];
+    screenShake = 0;
+    spawnTrafficTimer = 0.4;
+    spawnPickupTimer = 0.8;
+
+    // สร้างเส้นความเร็วรอบขอบจอ
+    for (let i = 0; i < 18; i++) {
+        speedLines.push({
+            x: Math.random() < 0.5 ? Math.random() * 55 : ROAD.width - Math.random() * 55,
+            y: Math.random() * ROAD.height,
+            len: 40 + Math.random() * 80,
+            speedMult: 1.5 + Math.random()
+        });
+    }
+}
+
+// ปล่อยรถจราจรลงสนาม (รับประกันว่ามีช่องว่างให้หลบได้เสมอ ไม่ปิดตายทุกเลน)
+function spawnTraffic() {
+    const numCarsToSpawn = Math.random() < 0.45 ? 2 : 1;
+    const availableLanes = [0, 1, 2, 3, 4];
+
+    for (let i = 0; i < numCarsToSpawn; i++) {
+        if (availableLanes.length <= 1) break; // เหลือเลนว่างไว้อย่างน้อย 1-2 เลนเสมอ
+        const randIdx = Math.floor(Math.random() * availableLanes.length);
+        const lane = availableLanes.splice(randIdx, 1)[0];
+        const laneX = getLaneCenterX(lane);
+
+        // เช็คว่าไม่เกิดซ้อนทับกับรถคันอื่นที่เพิ่งเกิด
+        const tooClose = trafficCars.some(tc => Math.abs(tc.x - laneX) < 35 && tc.y < 140);
+        if (tooClose) continue;
+
+        const style = TRAFFIC_STYLES[Math.floor(Math.random() * TRAFFIC_STYLES.length)];
+        trafficCars.push({
+            x: laneX,
+            y: -120,
+            width: style.width,
+            height: style.height,
+            spec: style,
+            speed: 220 + Math.random() * 140,
+            nearMissed: false
+        });
+    }
+}
+
+// ปล่อยเหรียญทองและถังไนโตรตามทาง
+function spawnPickup() {
+    const lane = Math.floor(Math.random() * ROAD.lanes);
+    const laneX = getLaneCenterX(lane);
+
+    // ไม่วางทับรถจราจร
+    const blocked = trafficCars.some(tc => Math.abs(tc.x - laneX) < 40 && tc.y < 100);
+    if (blocked) return;
+
+    const isNitroCan = Math.random() < 0.22; // 22% เป็นถังไนโตร, 78% เป็นแถวเหรียญทอง
+    if (isNitroCan) {
+        pickups.push({
+            type: 'nitro',
+            x: laneX,
+            y: -50,
+            radius: 16,
+            pulse: 0
+        });
+    } else {
+        // วางเหรียญเป็นแถว 3-4 เหรียญให้เก็บต่อเนื่องสะใจ
+        const count = 3 + Math.floor(Math.random() * 2);
+        for (let i = 0; i < count; i++) {
+            pickups.push({
+                type: 'coin',
+                x: laneX,
+                y: -50 - i * 52,
+                radius: 13,
+                pulse: i * 0.5
+            });
+        }
+    }
+}
+
+// แสดงข้อความโบนัสลอยขึ้น (เช่น เฉียดรถ +15 เหรียญ!)
+function showFloatingToast(text, colorClass = 'text-amber-300') {
+    const container = document.getElementById('toast-container');
+    const el = document.createElement('div');
+    el.className = `floating-toast absolute left-1/2 font-black text-base sm:text-xl drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)] ${colorClass}`;
+    el.textContent = text;
+    container.appendChild(el);
+    setTimeout(() => el.remove(), 900);
+}
+
+// สร้างอนุภาคควันยาง / ประกายไฟ
+function spawnParticles(x, y, color, count, speedScale = 1) {
+    for (let i = 0; i < count; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const spd = (30 + Math.random() * 120) * speedScale;
+        particles.push({
+            x, y,
+            vx: Math.cos(angle) * spd,
+            vy: Math.sin(angle) * spd,
+            life: 0.3 + Math.random() * 0.3,
+            maxLife: 0.6,
+            color,
+            size: 2.5 + Math.random() * 3.5
+        });
+    }
+}
+
+// อัปเดตตรรกะเกมแต่ละเฟรม
+function updateGame(dt) {
+    const car = getEquippedCar();
+
+    // 1. จัดการไนโตร (Nitro Boost)
+    if (input.nitro && player.nitro > 2) {
+        player.isNitro = true;
+        player.nitro = Math.max(0, player.nitro - dt * 36);
+        nitroSoundCooldown -= dt;
+        if (nitroSoundCooldown <= 0) {
+            sound.playNitroBoost();
+            nitroSoundCooldown = 0.25;
+        }
+    } else {
+        player.isNitro = false;
+        // ฟื้นฟูไนโตรอัตโนมัติอย่างช้าๆ
+        player.nitro = Math.min(100, player.nitro + dt * 9);
+    }
+
+    // 2. คำนวณความเร็วไปข้างหน้า (เร่งขึ้นเรื่อยๆ ตามระยะทาง และพุ่งสุดขีดเมื่อเปิดไนโตร)
+    const distanceBonusSpeed = Math.min(260, runStats.distance * 0.045);
+    let targetSpeed = car.baseSpeed + distanceBonusSpeed;
+    if (input.up) targetSpeed = Math.max(targetSpeed, car.maxSpeed + distanceBonusSpeed * 0.5);
+    if (player.isNitro) targetSpeed = car.nitroMaxSpeed + distanceBonusSpeed * 0.5;
+
+    player.speed += (targetSpeed - player.speed) * Math.min(1, dt * 6);
+
+    // 3. ระบบเลี้ยวซ้าย-ขวาที่บังคับง่ายและตอบสนองไว (Responsive & Auto-Stabilize)
+    let steerDir = 0;
+    if (input.left) steerDir -= 1;
+    if (input.right) steerDir += 1;
+
+    const targetVx = steerDir * car.steerSpeed;
+    // อัตราเร่งการเลี้ยวสูง ทำให้หักหลบได้ทันทีไม่หน่วง
+    player.vx += (targetVx - player.vx) * Math.min(1, dt * 18);
+    player.x += player.vx * dt;
+
+    // เอียงหน้ารถตามทิศทางเลี้ยวเล็กน้อย (สูงสุด 13 องศา) และตั้งตรงอัตโนมัติเมื่อปล่อยปุ่ม
+    const targetAngle = (player.vx / car.steerSpeed) * 0.22;
+    player.angle += (targetAngle - player.angle) * Math.min(1, dt * 16);
+
+    // จำกัดขอบเขตไม่ให้ตกขอบถนน (ชนขอบแล้วเด้งกลับนุ่มๆ ไม่ตาย)
+    const minX = ROAD.shoulder + player.width / 2 + 4;
+    const maxX = ROAD.width - ROAD.shoulder - player.width / 2 - 4;
+    if (player.x < minX) {
+        player.x = minX;
+        player.vx = 0;
+        spawnParticles(player.x - 18, player.y, '#facc15', 2);
+    } else if (player.x > maxX) {
+        player.x = maxX;
+        player.vx = 0;
+        spawnParticles(player.x + 18, player.y, '#facc15', 2);
+    }
+
+    // ควันยางเวลาหักเลี้ยวแรงๆ
+    if (Math.abs(steerDir) > 0 && Math.random() < 0.45) {
+        spawnParticles(player.x - 14, player.y + 32, 'rgba(226, 232, 240, 0.45)', 1, 0.4);
+        spawnParticles(player.x + 14, player.y + 32, 'rgba(226, 232, 240, 0.45)', 1, 0.4);
+    }
+
+    // 4. อัปเดตระยะทางและเส้นถนน
+    const metersTraveled = (player.speed * dt) / 14;
+    runStats.distance += metersTraveled;
+    runStats.score += metersTraveled * (player.isNitro ? 2.5 : 1);
+    roadOffset = (roadOffset + player.speed * dt) % 90;
+
+    // 5. ปล่อยรถจราจรและไอเทม
+    spawnTrafficTimer -= dt;
+    if (spawnTrafficTimer <= 0) {
+        spawnTraffic();
+        // ยิ่งขับเร็ว รถยิ่งมาถี่ขึ้นแต่ยังรักษาระยะห่างให้หลบได้
+        const interval = Math.max(0.42, 1.05 - (player.speed / 1600));
+        spawnTrafficTimer = interval;
+    }
+
+    spawnPickupTimer -= dt;
+    if (spawnPickupTimer <= 0) {
+        spawnPickup();
+        spawnPickupTimer = 1.35 + Math.random() * 0.7;
+    }
+
+    // 6. อัปเดตรถจราจรและตรวจสอบการชน / การเฉียด (Near Miss)
+    for (let i = trafficCars.length - 1; i >= 0; i--) {
+        const tc = trafficCars[i];
+        const relativeSpeed = player.speed - tc.speed;
+        tc.y += relativeSpeed * dt;
+
+        // ตรวจสอบการชน (Hitbox ลดขนาดลง 18% เพื่อให้การหลบรู้สึกยุติธรรมและสนุก)
+        const hitW = (player.width + tc.width) * 0.41;
+        const hitH = (player.height + tc.height) * 0.42;
+        const dx = Math.abs(player.x - tc.x);
+        const dy = Math.abs(player.y - tc.y);
+
+        if (dx < hitW && dy < hitH) {
+            // ชนเข้าอย่างจัง!
+            triggerGameOver();
+            return;
+        }
+
+        // ตรวจสอบการเฉียดฉิว (Near Miss) เมื่อแซงผ่านในระยะใกล้
+        if (!tc.nearMissed && tc.y > player.y + 15 && dy < hitH + 35 && dx < hitW + 34) {
+            tc.nearMissed = true;
+            runStats.nearMisses++;
+            const bonusCoins = 15;
+            runStats.coins += bonusCoins;
+            runStats.score += 150;
+            sound.playNearMiss();
+            spawnParticles((player.x + tc.x) / 2, player.y, '#38bdf8', 10);
+            showFloatingToast(`⚡ เฉียดฉิว! +${bonusCoins} เหรียญ`, 'text-sky-300');
+        }
+
+        // ลบรถที่หลุดพ้นหน้าจอไปแล้ว
+        if (tc.y > ROAD.height + 160) {
+            trafficCars.splice(i, 1);
+        }
+    }
+
+    // 7. อัปเดตการเก็บเหรียญและถังไนโตร
+    for (let i = pickups.length - 1; i >= 0; i--) {
+        const pk = pickups[i];
+        pk.y += player.speed * dt;
+        pk.pulse += dt * 7;
+
+        const dist = Math.hypot(player.x - pk.x, player.y - pk.y);
+        if (dist < player.width * 0.65 + pk.radius + 8) {
+            if (pk.type === 'coin') {
+                runStats.coins += 10;
+                runStats.score += 50;
+                sound.playCoin();
+                spawnParticles(pk.x, pk.y, '#facc15', 8);
+            } else if (pk.type === 'nitro') {
+                player.nitro = Math.min(100, player.nitro + 45);
+                runStats.score += 100;
+                sound.playNitroPickup();
+                spawnParticles(pk.x, pk.y, '#38bdf8', 12);
+                showFloatingToast('⚡ เติมไนโตร +45%!', 'text-cyan-300');
+            }
+            pickups.splice(i, 1);
+            continue;
+        }
+
+        if (pk.y > ROAD.height + 80) {
+            pickups.splice(i, 1);
+        }
+    }
+
+    // 8. อัปเดตอนุภาคและเส้นความเร็ว
+    for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.life -= dt;
+        if (p.life <= 0) particles.splice(i, 1);
+    }
+
+    speedLines.forEach(sl => {
+        sl.y += player.speed * sl.speedMult * dt;
+        if (sl.y > ROAD.height) {
+            sl.y = -sl.len;
+            sl.x = Math.random() < 0.5 ? Math.random() * 55 : ROAD.width - Math.random() * 55;
+        }
+    });
+
+    // อัปเดตตัวเลขบน HUD
+    updateHUD();
+}
+
+function updateHUD() {
+    const car = getEquippedCar();
+    document.getElementById('hud-coins').textContent = runStats.coins.toLocaleString();
+    document.getElementById('hud-distance').textContent = `${Math.floor(runStats.distance).toLocaleString()} ม.`;
+
+    // คำนวณตัวเลขความเร็ว กม./ชม. ให้สอดคล้องกับสเปครถ
+    const speedRatio = player.speed / car.maxSpeed;
+    const displayKmh = Math.round(speedRatio * car.displayTopKmh);
+    document.getElementById('hud-speed').textContent = displayKmh;
+    document.getElementById('hud-speed').className = player.isNitro
+        ? 'text-2xl sm:text-4xl font-black text-amber-400 tracking-tight'
+        : 'text-2xl sm:text-4xl font-black text-white tracking-tight';
+
+    document.getElementById('hud-nitro-bar').style.width = `${player.nitro}%`;
+}
+
+// วาดฉากถนนและวัตถุทั้งหมด
+function renderGame() {
+    ctx.save();
+
+    // เอฟเฟกต์สั่นจอเมื่อเปิดไนโตรหรือชน
+    if (screenShake > 0) {
+        ctx.translate((Math.random() - 0.5) * screenShake, (Math.random() - 0.5) * screenShake);
+        screenShake = Math.max(0, screenShake - 0.8);
+    } else if (player.isNitro && gameState === 'PLAYING') {
+        ctx.translate((Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3);
+    }
+
+    // 1. พื้นหญ้าข้างทาง
+    ctx.fillStyle = '#064e3b';
+    ctx.fillRect(0, 0, ROAD.width, ROAD.height);
+
+    // 2. พื้นถนนยางมะตอย
+    const roadX = ROAD.shoulder;
+    const roadW = ROAD.width - ROAD.shoulder * 2;
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(roadX, 0, roadW, ROAD.height);
+
+    // 3. ขอบทางสลับสีแดง-ขาว (Rumble Strips)
+    const stripeH = 45;
+    for (let y = -stripeH * 2 + (roadOffset % (stripeH * 2)); y < ROAD.height; y += stripeH) {
+        const isRed = Math.floor((y - roadOffset) / stripeH) % 2 === 0;
+        ctx.fillStyle = isRed ? '#ef4444' : '#f8fafc';
+        ctx.fillRect(roadX - 10, y, 10, stripeH);
+        ctx.fillRect(roadX + roadW, y, 10, stripeH);
+    }
+
+    // 4. เส้นประแบ่งเลนถนน (5 เลน = 4 เส้นแบ่ง)
+    const laneW = roadW / ROAD.lanes;
+    ctx.strokeStyle = 'rgba(248, 250, 252, 0.45)';
+    ctx.lineWidth = 4;
+    ctx.setLineDash([42, 48]);
+    ctx.lineDashOffset = -roadOffset;
+
+    for (let i = 1; i < ROAD.lanes; i++) {
+        const lx = roadX + laneW * i;
+        ctx.beginPath();
+        ctx.moveTo(lx, 0);
+        ctx.lineTo(lx, ROAD.height);
+        ctx.stroke();
+    }
+    ctx.setLineDash([]);
+
+    // 5. วาดไอเทม (เหรียญทอง & ถังไนโตร)
+    pickups.forEach(pk => {
+        const scale = 1 + Math.sin(pk.pulse) * 0.1;
+        ctx.save();
+        ctx.translate(pk.x, pk.y);
+        ctx.scale(scale, scale);
+
+        if (pk.type === 'coin') {
+            // เหรียญทองเปล่งประกาย
+            ctx.beginPath();
+            ctx.arc(0, 0, pk.radius, 0, Math.PI * 2);
+            ctx.fillStyle = '#facc15';
+            ctx.fill();
+            ctx.lineWidth = 2.5;
+            ctx.strokeStyle = '#b45309';
+            ctx.stroke();
+
+            ctx.fillStyle = '#92400e';
+            ctx.font = '900 13px Kanit, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('฿', 0, 1);
+        } else {
+            // ถังไนโตรสีฟ้าเรืองแสง
+            ctx.fillStyle = '#0ea5e9';
+            ctx.strokeStyle = '#e0f2fe';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.roundRect(-11, -15, 22, 30, 6);
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.fillStyle = '#ffffff';
+            ctx.font = '900 11px Kanit, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('N2O', 0, 1);
+        }
+        ctx.restore();
+    });
+
+    // 6. วาดรถจราจร
+    trafficCars.forEach(tc => {
+        drawDetailedCar(ctx, tc.x, tc.y, tc.width, tc.height, 0, tc.spec, false, false);
+    });
+
+    // 7. วาดอนุภาค (ควันยาง / ประกายไฟ)
+    particles.forEach(p => {
+        ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+
+    // 8. วาดรถของผู้เล่น
+    const equippedCar = getEquippedCar();
+    drawDetailedCar(ctx, player.x, player.y, player.width, player.height, player.angle, equippedCar, true, player.isNitro);
+
+    // 9. วาดเส้นความเร็วรอบขอบจอเมื่อกดไนโตรหรือวิ่งเร็วจัด
+    if (player.isNitro || player.speed > 950) {
+        ctx.strokeStyle = player.isNitro ? 'rgba(56, 189, 248, 0.45)' : 'rgba(255, 255, 255, 0.2)';
+        ctx.lineWidth = 2.5;
+        speedLines.forEach(sl => {
+            ctx.beginPath();
+            ctx.moveTo(sl.x, sl.y);
+            ctx.lineTo(sl.x, sl.y + sl.len);
+            ctx.stroke();
+        });
+    }
+
+    ctx.restore();
+}
+
+function triggerGameOver() {
+    gameState = 'GAMEOVER';
+    screenShake = 18;
+    sound.playCrash();
+    spawnParticles(player.x, player.y, '#ef4444', 35, 1.6);
+    spawnParticles(player.x, player.y, '#facc15', 25, 1.4);
+    renderGame(); // วาดเฟรมระเบิดล่าสุด
+
+    // คำนวณโบนัสเหรียญจากระยะทาง (ทุกๆ 25 เมตร = 1 เหรียญ)
+    const distanceCoins = Math.floor(runStats.distance / 25);
+    const totalEarned = runStats.coins + distanceCoins;
+
+    playerData.coins += totalEarned;
+    savePlayerData();
+
+    // อัปเดตหน้าจอสรุปผล
+    document.getElementById('hud-overlay').classList.add('hidden');
+    document.getElementById('gameover-menu').classList.remove('hidden');
+
+    document.getElementById('end-distance').textContent = `${Math.floor(runStats.distance).toLocaleString()} ม.`;
+    document.getElementById('end-score').textContent = Math.floor(runStats.score).toLocaleString();
+    document.getElementById('end-nearmiss').textContent = `${runStats.nearMisses} ครั้ง`;
+    document.getElementById('end-coins-earned').textContent = `+${totalEarned.toLocaleString()} 🪙`;
+}
+
+// ลูปหลักของเกม
+function mainLoop(timestamp) {
+    const dt = Math.min(0.05, (timestamp - lastTime) / 1000);
+    lastTime = timestamp;
+
+    if (gameState === 'PLAYING') {
+        updateGame(dt);
+        renderGame();
+    } else if (gameState === 'MENU') {
+        // ขยับพื้นหลังถนนเบาๆ ในหน้าเมนูหลักให้ดูมีชีวิตชีวา
+        roadOffset = (roadOffset + 220 * dt) % 90;
+        renderGame();
+    }
+
+    requestAnimationFrame(mainLoop);
+}
+
+/**
+ * ============================================================================
+ * 6. ระบบร้านค้า / โชว์รูมรถ (Garage & Car Shop UI)
+ * ============================================================================
+ */
+function renderShop() {
+    document.getElementById('shop-total-coins').textContent = playerData.coins.toLocaleString();
+    const grid = document.getElementById('shop-cars-grid');
+    grid.innerHTML = '';
+
+    CARS_CATALOG.forEach(car => {
+        const isUnlocked = playerData.unlockedCars.includes(car.id);
+        const isEquipped = playerData.equippedCarId === car.id;
+        const canAfford = playerData.coins >= car.price;
+
+        const card = document.createElement('div');
+        card.className = `car-card rounded-2xl p-4 flex flex-col justify-between ${isEquipped ? 'equipped' : ''}`;
+
+        // สร้าง HTML การ์ดรถ
+        card.innerHTML = `
+            <div>
+                <div class="flex justify-between items-start mb-3">
+                    <div>
+                        <span class="inline-block px-2 py-0.5 rounded text-[11px] font-bold ${isEquipped ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-700 text-slate-300'}">
+                            ${isEquipped ? '✓ กำลังใช้งาน' : car.tag}
+                        </span>
+                        <h3 class="text-lg font-black text-white mt-1">${car.name}</h3>
+                    </div>
+                    <div class="text-right">
+                        <span class="text-xs text-slate-400 block">ท็อปสปีด</span>
+                        <span class="text-sm font-black text-amber-400">${car.displayTopKmh} กม./ชม.</span>
+                    </div>
+                </div>
+
+                <!-- แคนวาสแสดงรูปรถ -->
+                <div class="w-full h-28 bg-slate-950/80 rounded-xl border border-slate-800 flex items-center justify-center mb-3 relative overflow-hidden">
+                    <canvas width="120" height="100" class="shop-car-preview" data-car-id="${car.id}"></canvas>
+                </div>
+
+                <!-- หลอดสเตตัส 3 อย่าง -->
+                <div class="space-y-2 text-xs mb-4">
+                    <div>
+                        <div class="flex justify-between text-slate-300 mb-0.5">
+                            <span>🚀 ความเร็วสูงสุด (Top Speed)</span>
+                            <span class="font-bold text-white">${car.statSpeed}%</span>
+                        </div>
+                        <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+                            <div class="h-full bg-gradient-to-r from-amber-500 to-orange-400 rounded-full" style="width: ${car.statSpeed}%"></div>
+                        </div>
+                    </div>
+                    <div>
+                        <div class="flex justify-between text-slate-300 mb-0.5">
+                            <span>🎯 ความคล่องตัว/เลี้ยวง่าย (Handling)</span>
+                            <span class="font-bold text-white">${car.statHandling}%</span>
+                        </div>
+                        <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+                            <div class="h-full bg-gradient-to-r from-emerald-500 to-teal-300 rounded-full" style="width: ${car.statHandling}%"></div>
+                        </div>
+                    </div>
+                    <div>
+                        <div class="flex justify-between text-slate-300 mb-0.5">
+                            <span>⚡ อัตราเร่ง & ไนโตร (Nitro)</span>
+                            <span class="font-bold text-white">${car.statNitro}%</span>
+                        </div>
+                        <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+                            <div class="h-full bg-gradient-to-r from-sky-500 to-cyan-300 rounded-full" style="width: ${car.statNitro}%"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ปุ่ม ซื้อ / เลือกใช้งาน -->
+            <div class="pt-2 border-t border-slate-800">
+                ${isEquipped
+                    ? `<button disabled class="w-full py-2.5 rounded-xl bg-emerald-600/30 border border-emerald-500/50 text-emerald-300 font-extrabold text-sm cursor-default">✓ เลือกใช้งานอยู่</button>`
+                    : isUnlocked
+                        ? `<button data-action="equip" data-id="${car.id}" class="w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-extrabold text-sm transition cursor-pointer">เลือกใช้งาน (Equip)</button>`
+                        : `<button data-action="buy" data-id="${car.id}" class="w-full py-2.5 rounded-xl font-extrabold text-sm transition flex items-center justify-center gap-1.5 ${canAfford ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer shadow-lg shadow-amber-500/20' : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed'}">
+                            <span>🪙</span> ซื้อรถคันนี้ (${car.price.toLocaleString()} เหรียญ)
+                           </button>`
+                }
+            </div>
+        `;
+
+        grid.appendChild(card);
+    });
+
+    // วาดรูปรถลงบนแคนวาสของแต่ละการ์ด
+    document.querySelectorAll('.shop-car-preview').forEach(cv => {
+        const cSpec = CARS_CATALOG.find(c => c.id === cv.dataset.carId);
+        const cCtx = cv.getContext('2d');
+        cCtx.clearRect(0, 0, cv.width, cv.height);
+        drawDetailedCar(cCtx, cv.width / 2, cv.height / 2, 42, 78, 0, cSpec, false, false);
+    });
+}
+
+// จัดการคลิกปุ่ม ซื้อ / เลือกใช้งาน ในร้านค้า
+document.getElementById('shop-cars-grid').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-action]');
+    if (!btn) return;
+
+    const action = btn.dataset.action;
+    const carId = btn.dataset.id;
+    const car = CARS_CATALOG.find(c => c.id === carId);
+    if (!car) return;
+
+    if (action === 'buy') {
+        if (playerData.coins >= car.price && !playerData.unlockedCars.includes(carId)) {
+            playerData.coins -= car.price;
+            playerData.unlockedCars.push(carId);
+            playerData.equippedCarId = carId; // ติดตั้งให้อัตโนมัติหลังซื้อ
+            savePlayerData();
+            sound.playPurchase();
+            renderShop();
+            updateMainMenuUI();
+        }
+    } else if (action === 'equip') {
+        if (playerData.unlockedCars.includes(carId)) {
+            playerData.equippedCarId = carId;
+            savePlayerData();
+            sound.playCoin();
+            renderShop();
+            updateMainMenuUI();
+        }
+    }
+});
+
+// ปุ่มเสกเหรียญทดสอบ (+5,000)
+document.getElementById('btn-cheat-coins').addEventListener('click', () => {
+    playerData.coins += 5000;
+    savePlayerData();
+    sound.playPurchase();
+    renderShop();
+    updateMainMenuUI();
+});
+
+function updateMainMenuUI() {
+    document.getElementById('menu-total-coins').textContent = playerData.coins.toLocaleString();
+    const car = getEquippedCar();
+    document.getElementById('menu-equipped-name').textContent = car.name;
+    document.getElementById('menu-equipped-stats').textContent = `ความเร็วสูงสุด: ${car.displayTopKmh} กม./ชม. | ความคล่องตัว: ${car.statHandling}%`;
+
+    const previewCanvas = document.getElementById('menuCarPreview');
+    const pCtx = previewCanvas.getContext('2d');
+    pCtx.clearRect(0, 0, previewCanvas.width, previewCanvas.height);
+    drawDetailedCar(pCtx, previewCanvas.width / 2, previewCanvas.height / 2, 38, 72, 0, car, false, false);
+}
+
+/**
+ * ============================================================================
+ * 7. การจัดการหน้าจอ ขนาดแคนวาส และ Event Listeners
+ * ============================================================================
+ */
+function resizeCanvas() {
+    const wrapper = document.getElementById('game-wrapper');
+    const maxW = wrapper.clientWidth;
+    const maxH = wrapper.clientHeight;
+    const aspect = ROAD.width / ROAD.height;
+
+    let drawH = maxH;
+    let drawW = drawH * aspect;
+    if (drawW > maxW) {
+        drawW = maxW;
+        drawH = drawW / aspect;
+    }
+
+    canvas.width = ROAD.width;
+    canvas.height = ROAD.height;
+    canvas.style.width = `${Math.floor(drawW)}px`;
+    canvas.style.height = `${Math.floor(drawH)}px`;
+}
+
+window.addEventListener('resize', resizeCanvas);
+
+// คีย์บอร์ด
+window.addEventListener('keydown', (e) => {
+    if (['ArrowLeft', 'KeyA'].includes(e.code)) input.left = true;
+    if (['ArrowRight', 'KeyD'].includes(e.code)) input.right = true;
+    if (['ArrowUp', 'KeyW'].includes(e.code)) input.up = true;
+    if (['Space', 'ShiftLeft', 'ShiftRight'].includes(e.code)) {
+        input.nitro = true;
+        if (gameState === 'PLAYING') e.preventDefault();
+    }
+    if (['Escape', 'KeyP'].includes(e.code)) {
+        if (gameState === 'PLAYING') pauseGame();
+        else if (gameState === 'PAUSED') resumeGame();
+    }
+});
+
+window.addEventListener('keyup', (e) => {
+    if (['ArrowLeft', 'KeyA'].includes(e.code)) input.left = false;
+    if (['ArrowRight', 'KeyD'].includes(e.code)) input.right = false;
+    if (['ArrowUp', 'KeyW'].includes(e.code)) input.up = false;
+    if (['Space', 'ShiftLeft', 'ShiftRight'].includes(e.code)) input.nitro = false;
+});
+
+// ปุ่มสัมผัสบนหน้าจอ (Touch & Mouse)
+function bindHoldButton(btnId, inputKey) {
+    const btn = document.getElementById(btnId);
+    const start = (e) => { e.preventDefault(); input[inputKey] = true; };
+    const end = (e) => { e.preventDefault(); input[inputKey] = false; };
+    btn.addEventListener('touchstart', start, { passive: false });
+    btn.addEventListener('touchend', end, { passive: false });
+    btn.addEventListener('touchcancel', end, { passive: false });
+    btn.addEventListener('mousedown', start);
+    btn.addEventListener('mouseup', end);
+    btn.addEventListener('mouseleave', end);
+}
+
+bindHoldButton('touch-left', 'left');
+bindHoldButton('touch-right', 'right');
+bindHoldButton('touch-nitro', 'nitro');
+
+// การเปลี่ยนหน้าจอ (Navigation)
+function startRace() {
+    sound.init();
+    resetRace();
+    document.getElementById('main-menu').classList.add('hidden');
+    document.getElementById('shop-menu').classList.add('hidden');
+    document.getElementById('pause-menu').classList.add('hidden');
+    document.getElementById('gameover-menu').classList.add('hidden');
+    document.getElementById('hud-overlay').classList.remove('hidden');
+    gameState = 'PLAYING';
+    lastTime = performance.now();
+}
+
+function openShop() {
+    renderShop();
+    document.getElementById('main-menu').classList.add('hidden');
+    document.getElementById('gameover-menu').classList.add('hidden');
+    document.getElementById('pause-menu').classList.add('hidden');
+    document.getElementById('hud-overlay').classList.add('hidden');
+    document.getElementById('shop-menu').classList.remove('hidden');
+}
+
+function goHome() {
+    gameState = 'MENU';
+    updateMainMenuUI();
+    document.getElementById('shop-menu').classList.add('hidden');
+    document.getElementById('gameover-menu').classList.add('hidden');
+    document.getElementById('pause-menu').classList.add('hidden');
+    document.getElementById('hud-overlay').classList.add('hidden');
+    document.getElementById('main-menu').classList.remove('hidden');
+}
+
+function pauseGame() {
+    if (gameState !== 'PLAYING') return;
+    gameState = 'PAUSED';
+    document.getElementById('pause-menu').classList.remove('hidden');
+}
+
+function resumeGame() {
+    if (gameState !== 'PAUSED') return;
+    gameState = 'PLAYING';
+    lastTime = performance.now();
+    document.getElementById('pause-menu').classList.add('hidden');
+}
+
+// เชื่อมปุ่มทั้งหมด
+document.getElementById('btn-start-race').addEventListener('click', startRace);
+document.getElementById('btn-retry').addEventListener('click', startRace);
+document.getElementById('btn-open-shop').addEventListener('click', openShop);
+document.getElementById('btn-open-shop-mini').addEventListener('click', openShop);
+document.getElementById('btn-gameover-shop').addEventListener('click', openShop);
+document.getElementById('btn-pause-shop').addEventListener('click', openShop);
+document.getElementById('btn-close-shop').addEventListener('click', goHome);
+document.getElementById('btn-pause-home').addEventListener('click', goHome);
+document.getElementById('btn-gameover-home').addEventListener('click', goHome);
+document.getElementById('btn-pause').addEventListener('click', pauseGame);
+document.getElementById('btn-resume').addEventListener('click', resumeGame);
+
+document.getElementById('btn-mute').addEventListener('click', (e) => {
+    const muted = sound.toggleMute();
+    e.target.textContent = muted ? '🔇' : '🔊';
+});
+
+// เริ่มต้นทำงานเมื่อโหลดหน้าเสร็จ
+window.onload = function () {
+    loadPlayerData();
+    resizeCanvas();
+    updateMainMenuUI();
+    lastTime = performance.now();
+    requestAnimationFrame(mainLoop);
+};
+</script>
+</body>
+</html>
